@@ -1,0 +1,5 @@
+# Runtime requirements for the web demo (app.py).
+# The parallelcheck package itself only needs music21; gradio is pulled
+# in here for the HuggingFace Spaces / `python app.py` deployment.
+music21>=9.1
+gradio>=4.0
