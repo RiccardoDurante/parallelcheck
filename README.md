@@ -94,6 +94,33 @@ The interval names after the arrow reflect the actual (possibly compound)
 interval, so a parallel pair of twelfths shows as `P12 -> P12`, not `P5 -> P5`.
 The underlying category is still a parallel fifth.
 
+## Graphical output
+
+Beyond the plain-text report, ParallelCheck can render the score with the
+notes involved in parallels **painted red**. Two optional backends power
+this: [Verovio](https://pypi.org/project/verovio/) for SVG and
+[cairosvg](https://pypi.org/project/cairosvg/) for PDF. Install them with
+the `[render]` extra:
+
+```bash
+pip install -e ".[render]"
+```
+
+Then pass `--svg` and/or `--pdf`:
+
+```bash
+parallelcheck tests/fixtures/parallel_fifths_basic.musicxml \
+    --svg out.svg --pdf out.pdf
+```
+
+The text report is still printed to stdout and still drives the exit
+code. If the extra is not installed (or `cairosvg`'s native Cairo
+library is missing on this host), ParallelCheck prints a one-line
+warning to stderr and skips just the graphical output.
+
+The web demo exposes the same thing automatically: the inline SVG
+appears under the report and the PDF is offered as a download.
+
 ## Limitations
 
 ParallelCheck v0.1 is intentionally minimal. It does **not** detect:
@@ -125,7 +152,8 @@ revisiting:
 - Checks for voice crossing and vocal range.
 - Richer rhythm model: flag parallels across held notes on either side.
 - Grouped reporting: cluster adjacent parallels from the same voice pair.
-- Non-plain-text output (JSON, LilyPond annotations, highlighted PDF).
+- JSON output and LilyPond annotations (the annotated PDF is already
+  available via `--pdf`).
 
 ## Development
 
