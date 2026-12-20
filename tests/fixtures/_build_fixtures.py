@@ -59,11 +59,11 @@ def _write(score: stream.Score, filename: str) -> None:
 
 
 def main() -> None:
-    # 1. Obvious parallel perfect fifths — four quarters, voices move in lockstep.
+    # 1. Obvious parallel perfect fifths (simple P5).
     _write(
         _two_voice_score(
             soprano=[("G4", 1), ("A4", 1), ("B4", 1), ("C5", 1)],
-            bass=[("C3", 1), ("D3", 1), ("E3", 1), ("F3", 1)],
+            bass=[("C4", 1), ("D4", 1), ("E4", 1), ("F4", 1)],
         ),
         "parallel_fifths_basic.musicxml",
     )
@@ -159,11 +159,12 @@ def main() -> None:
         "mixed_parallels.musicxml",
     )
 
-    # 12. Half-note rhythm: same structural parallel fifths, longer durations.
+    # 12. Half-note rhythm: same structural parallel fifths, longer durations
+    # so transitions cross the bar line.
     _write(
         _two_voice_score(
             soprano=[("G4", 2), ("A4", 2), ("B4", 2), ("C5", 2)],
-            bass=[("C3", 2), ("D3", 2), ("E3", 2), ("F3", 2)],
+            bass=[("C4", 2), ("D4", 2), ("E4", 2), ("F4", 2)],
             time_sig="4/4",
         ),
         "parallel_fifths_half_notes.musicxml",

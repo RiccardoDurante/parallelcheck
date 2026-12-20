@@ -19,15 +19,15 @@
     </scaling>
   </defaults>
   <part-list>
-    <score-part id="Pefbf667294fe0dd9ab778fe865fc5484">
+    <score-part id="P1e5e66cb7858abf1a23c889a0c0258dd">
       <part-name>Soprano</part-name>
     </score-part>
-    <score-part id="Pec4825395ed0e91ab835031cfd3bef64">
+    <score-part id="Pbcb8c4ff56eb9f8129c0e2bfe3ddd28f">
       <part-name>Bass</part-name>
     </score-part>
   </part-list>
   <!--=========================== Part 1 ===========================-->
-  <part id="Pefbf667294fe0dd9ab778fe865fc5484">
+  <part id="P1e5e66cb7858abf1a23c889a0c0258dd">
     <!--========================= Measure 1 ==========================-->
     <measure implicit="no" number="1">
       <attributes>
@@ -82,7 +82,7 @@
     </measure>
   </part>
   <!--=========================== Part 2 ===========================-->
-  <part id="Pec4825395ed0e91ab835031cfd3bef64">
+  <part id="Pbcb8c4ff56eb9f8129c0e2bfe3ddd28f">
     <!--========================= Measure 1 ==========================-->
     <measure implicit="no" number="1">
       <attributes>
@@ -92,14 +92,14 @@
           <beat-type>4</beat-type>
         </time>
         <clef>
-          <sign>F</sign>
-          <line>4</line>
+          <sign>G</sign>
+          <line>2</line>
         </clef>
       </attributes>
       <note>
         <pitch>
           <step>C</step>
-          <octave>3</octave>
+          <octave>4</octave>
         </pitch>
         <duration>20160</duration>
         <type>half</type>
@@ -107,7 +107,7 @@
       <note>
         <pitch>
           <step>D</step>
-          <octave>3</octave>
+          <octave>4</octave>
         </pitch>
         <duration>20160</duration>
         <type>half</type>
@@ -118,7 +118,7 @@
       <note>
         <pitch>
           <step>E</step>
-          <octave>3</octave>
+          <octave>4</octave>
         </pitch>
         <duration>20160</duration>
         <type>half</type>
@@ -126,7 +126,7 @@
       <note>
         <pitch>
           <step>F</step>
-          <octave>3</octave>
+          <octave>4</octave>
         </pitch>
         <duration>20160</duration>
         <type>half</type>
