@@ -7,6 +7,24 @@ ParallelCheck is written for first-year conservatory students working through
 species counterpoint and four-part harmony. It does one job and tries to do it
 well; it is **not** a general-purpose harmony checker.
 
+## Try online
+
+A live demo is deployed on HuggingFace Spaces — drop in a MusicXML file and
+read the report, no install required:
+
+> **https://huggingface.co/spaces/USER/parallelcheck** *(replace with the
+> real URL once the Space is live)*
+
+To run the same web UI locally:
+
+```bash
+pip install -r requirements.txt
+python app.py
+```
+
+Gradio will open on `http://127.0.0.1:7860`. The web layer lives in
+`app.py` only; the `parallelcheck` package itself has no web dependency.
+
 ## What it does
 
 For every pair of voices in the score and every transition between two
