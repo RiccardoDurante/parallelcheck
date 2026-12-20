@@ -65,16 +65,22 @@ def test_render_svg_colors_nothing_on_clean_fixture(svg_backend):
 @pytest.fixture(scope="module")
 def pdf_backend():
     if not renderer.pdf_available():
-        pytest.skip("cairosvg backend not available (Cairo DLL missing?)")
+        pytest.skip("no PDF backend available (need cairosvg+Cairo or svglib+reportlab)")
 
 
-def test_render_pdf_writes_a_pdf_file(tmp_path, pdf_backend):
+def test_render_pdf_writes_a_nontrivial_pdf(tmp_path, pdf_backend):
+    """Whichever backend runs, the produced PDF must look like a real PDF.
+
+    Either cairosvg (preferred, native) or svglib+reportlab (pure Python)
+    is enough: on Windows without a Cairo runtime the latter takes over.
+    """
     score = load_score(FIXTURES / "parallel_fifths_basic.musicxml")
     issues = find_parallels(score)
     out = tmp_path / "out.pdf"
     renderer.render_pdf(FIXTURES / "parallel_fifths_basic.musicxml", issues, out)
-    assert out.exists() and out.stat().st_size > 0
+    assert out.exists()
     assert out.read_bytes()[:4] == b"%PDF"
+    assert out.stat().st_size > 1024  # a trivially empty PDF would be under 1 KiB
 
 
 # ---- Availability flags are safe to call unconditionally ----------------

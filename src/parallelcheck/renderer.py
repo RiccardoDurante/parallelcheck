@@ -2,7 +2,7 @@
 
 Given a MusicXML file and the list of :class:`ParallelIssue` produced by the
 detector, this module highlights the notes involved in each parallel in red
-and re-renders the score as SVG (via Verovio) or PDF (SVG → PDF via cairosvg).
+and re-renders the score as SVG (via Verovio) or PDF.
 
 Coloring strategy — "paint the MusicXML, then render"
 -----------------------------------------------------
@@ -22,13 +22,24 @@ versions; writing the color in the MusicXML is both more robust and much
 less code. Trade-off: we re-parse the file once more instead of reusing
 :class:`parallelcheck.parser.ScoreData` — negligible for v0.3's scope.
 
+PDF backends
+------------
+Two backends can turn the SVG into PDF: :mod:`cairosvg` is preferred (crisp
+output, uses the native Cairo library) and is tried first; it installs
+cleanly on every platform but needs a Cairo runtime at execution time,
+which is absent on a vanilla Windows host. When cairosvg raises
+``OSError`` or ``ImportError``, we fall back to :mod:`svglib` +
+:mod:`reportlab`, a pure-Python pipeline with no native dependency. Only
+when both are missing does :func:`render_pdf` raise
+:class:`RendererUnavailable`.
+
 Optional dependencies
 ---------------------
-``verovio`` (SVG) and ``cairosvg`` (PDF) are declared under the
-``[render]`` extra. :func:`svg_available` and :func:`pdf_available` probe
-each backend at runtime; callers should check them before invoking
-:func:`render_svg` / :func:`render_pdf`, which otherwise raise
-:class:`RendererUnavailable`.
+``verovio``, ``cairosvg``, ``svglib`` and ``reportlab`` are declared
+under the ``[render]`` extra. :func:`svg_available` and
+:func:`pdf_available` probe the backends at runtime; callers should check
+them before invoking :func:`render_svg` / :func:`render_pdf`, which
+otherwise raise :class:`RendererUnavailable`.
 """
 from __future__ import annotations
 
@@ -57,11 +68,16 @@ def svg_available() -> bool:
 
 
 def pdf_available() -> bool:
-    """True iff cairosvg can actually convert an SVG to PDF on this host.
+    """True iff Verovio **and** at least one SVG→PDF backend are usable.
 
-    cairosvg installs cleanly on Windows but needs the native Cairo DLL at
-    runtime; the probe runs a one-byte conversion to catch that case.
+    Checks cairosvg first (preferred, native) and falls back to
+    svglib+reportlab (pure Python). On Windows without a Cairo runtime
+    the first probe fails but the second usually succeeds.
     """
+    return svg_available() and (_cairosvg_usable() or _svglib_usable())
+
+
+def _cairosvg_usable() -> bool:
     try:
         import cairosvg  # noqa: PLC0415
 
@@ -70,7 +86,16 @@ def pdf_available() -> bool:
         )
     except Exception:
         return False
-    return svg_available()
+    return True
+
+
+def _svglib_usable() -> bool:
+    try:
+        from reportlab.graphics import renderPDF  # noqa: PLC0415, F401
+        from svglib.svglib import svg2rlg  # noqa: PLC0415, F401
+    except Exception:
+        return False
+    return True
 
 
 # ---- Public rendering API -----------------------------------------------
@@ -95,18 +120,52 @@ def render_pdf(
     issues: list[ParallelIssue],
     output_path: str | Path,
 ) -> Path:
-    """Render to PDF by going through SVG via cairosvg. Returns the path written."""
-    if not pdf_available():
+    """Render to PDF, going SVG → cairosvg (preferred) or SVG → svglib.
+
+    Returns the path written. Raises :class:`RendererUnavailable` only
+    when Verovio is missing or neither PDF backend is usable.
+    """
+    if not svg_available():
         raise RendererUnavailable(
-            "cairosvg is not installed or its Cairo backend is missing "
-            "(pip install parallelcheck[render])"
+            "Verovio is not installed (pip install parallelcheck[render])"
         )
-    import cairosvg  # noqa: PLC0415
 
     svg = render_svg(musicxml_path, issues)
     output_path = Path(output_path)
+
+    try:
+        _pdf_via_cairosvg(svg, output_path)
+        return output_path
+    except (OSError, ImportError):
+        # cairosvg imported but its native Cairo runtime is missing, or
+        # cairosvg itself is not installed. Fall back to the pure-Python
+        # svglib + reportlab pipeline.
+        pass
+
+    try:
+        _pdf_via_svglib(svg, output_path)
+        return output_path
+    except ImportError as exc:
+        raise RendererUnavailable(
+            "No PDF backend is usable. Install cairosvg (with a Cairo runtime) "
+            "or svglib+reportlab (pip install parallelcheck[render])."
+        ) from exc
+
+
+def _pdf_via_cairosvg(svg: str, output_path: Path) -> None:
+    import cairosvg  # noqa: PLC0415
+
     cairosvg.svg2pdf(bytestring=svg.encode("utf-8"), write_to=str(output_path))
-    return output_path
+
+
+def _pdf_via_svglib(svg: str, output_path: Path) -> None:
+    import io  # noqa: PLC0415
+
+    from reportlab.graphics import renderPDF  # noqa: PLC0415
+    from svglib.svglib import svg2rlg  # noqa: PLC0415
+
+    drawing = svg2rlg(io.StringIO(svg))
+    renderPDF.drawToFile(drawing, str(output_path))
 
 
 # ---- Internals ----------------------------------------------------------
