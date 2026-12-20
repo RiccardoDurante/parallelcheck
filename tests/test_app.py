@@ -58,6 +58,12 @@ def test_analyze_full_text_matches_plain_analyze(app_module):
     assert report == app_module.analyze(sample)
 
 
+def _svg_is_embedded(svg_html: str) -> bool:
+    """SVG shows up either inline (early versions) or as a base64 image."""
+    low = svg_html.lower()
+    return "<svg" in low or "data:image/svg+xml" in low
+
+
 def test_analyze_full_includes_svg_when_verovio_available(app_module):
     try:
         from parallelcheck.renderer import svg_available
@@ -68,4 +74,31 @@ def test_analyze_full_includes_svg_when_verovio_available(app_module):
     _report, svg_html, _pdf = app_module.analyze_full(
         str(FIXTURES / "parallel_fifths_basic.musicxml")
     )
-    assert "<svg" in svg_html.lower()
+    assert _svg_is_embedded(svg_html)
+
+
+def test_analyze_full_returns_pdf_for_clean_score(app_module):
+    """Regression: a score with no issues must still produce SVG and PDF.
+
+    The web UI showed nothing for issue-free scores at one point —
+    users expect to see the rendered score as confirmation that the
+    tool read the file. Both the SVG and the PDF must be present
+    regardless of whether ``find_parallels`` returned anything.
+    """
+    try:
+        from parallelcheck.renderer import pdf_available, svg_available
+    except Exception:
+        pytest.skip("renderer module missing")
+    if not (svg_available() and pdf_available()):
+        pytest.skip("renderer backends not available")
+
+    report, svg_html, pdf_path = app_module.analyze_full(
+        str(FIXTURES / "harmony_4voices_8bars_clean.musicxml")
+    )
+    assert "No parallel fifths or octaves found." in report
+    assert _svg_is_embedded(svg_html), "SVG must be present for a clean score"
+    assert pdf_path is not None, "PDF must be returned even for issue-free scores"
+    pdf_file = Path(pdf_path)
+    assert pdf_file.exists()
+    assert pdf_file.stat().st_size > 1024
+    assert pdf_file.read_bytes()[:4] == b"%PDF"

@@ -13,6 +13,8 @@ Run locally::
 """
 from __future__ import annotations
 
+import base64
+import contextlib
 import tempfile
 from pathlib import Path
 
@@ -55,10 +57,13 @@ def analyze(file_path: str | None) -> str:
 def analyze_full(file_path: str | None) -> tuple[str, str, str | None]:
     """Return ``(report, svg_html, pdf_path)`` for the Gradio interface.
 
-    ``svg_html`` is an empty string and ``pdf_path`` is ``None`` when the
-    renderer backend is not available, when no file was uploaded, or when
-    the file could not be parsed — the text report still carries the
-    information in those cases.
+    Design contract: for any MusicXML file that the detector can parse,
+    the SVG and PDF slots must come back populated regardless of whether
+    the score contains any issues — the user wants the rendered score
+    even as a mere confirmation that the tool read the file.
+    ``svg_html`` is only ever empty, and ``pdf_path`` only ever None,
+    when the renderer backend is unavailable, when no file was uploaded,
+    or when parsing failed (the text report carries that context).
     """
     if not file_path:
         return ("Please upload a MusicXML file to analyze.", "", None)
@@ -77,7 +82,13 @@ def analyze_full(file_path: str | None) -> tuple[str, str, str | None]:
 
 
 def _render_outputs(path: Path, issues) -> tuple[str, str | None]:
-    """Try to render SVG and PDF; return empty/None when any backend is absent."""
+    """Try to render SVG and PDF; return empty/None when any backend is absent.
+
+    The ``issues`` list is passed through to the renderer unchanged —
+    including when it is empty. An empty list means "no notes to paint
+    red" and the score is still drawn in full; nothing in this function
+    short-circuits on ``not issues``.
+    """
     try:
         from parallelcheck import renderer  # noqa: PLC0415
     except Exception:
@@ -86,12 +97,13 @@ def _render_outputs(path: Path, issues) -> tuple[str, str | None]:
     svg_html = ""
     if renderer.svg_available():
         try:
-            svg_html = _wrap_svg_for_html(renderer.render_svg(path, issues))
+            svg_html = _embed_svg_as_image(renderer.render_svg(path, issues))
         except Exception as exc:
             svg_html = f"<p><em>SVG rendering failed: {exc}</em></p>"
 
     pdf_path: str | None = None
     if renderer.pdf_available():
+        tmp_name: str | None = None
         try:
             with tempfile.NamedTemporaryFile(
                 prefix="parallelcheck_", suffix=".pdf", delete=False
@@ -100,17 +112,35 @@ def _render_outputs(path: Path, issues) -> tuple[str, str | None]:
             renderer.render_pdf(path, issues, tmp_name)
             pdf_path = tmp_name
         except Exception:
+            # Clean up a half-written temp file if the renderer raised
+            # mid-way, so the Gradio temp dir doesn't accumulate junk.
+            if tmp_name and Path(tmp_name).exists():
+                with contextlib.suppress(OSError):
+                    Path(tmp_name).unlink()
             pdf_path = None
 
     return (svg_html, pdf_path)
 
 
-def _wrap_svg_for_html(svg: str) -> str:
-    """Wrap raw Verovio SVG in a scrollable div so wide scores stay readable."""
+def _embed_svg_as_image(svg: str) -> str:
+    """Embed the Verovio SVG as a base64 ``<img>`` data URI.
+
+    Inline SVG inside ``gr.HTML`` renders fine for small scores, but for
+    a full A4 page the ~50 KB of markup can be ignored or truncated by
+    some browsers / Gradio frontend builds (the symptom is "nothing
+    shown" when the score has no issues to colour and happens to be a
+    longer piece). Encoding the SVG as a data URI inside an ``<img>``
+    tag makes the browser treat it as a regular image — one DOM node
+    to lay out, no sanitisation surprises — and is rendered reliably
+    across Gradio versions.
+    """
+    b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
     return (
         '<div style="overflow-x:auto; max-width:100%; '
         'background:#fff; padding:8px; border-radius:6px;">'
-        f"{svg}"
+        f'<img alt="Annotated score" '
+        f'src="data:image/svg+xml;base64,{b64}" '
+        'style="display:block; max-width:100%; height:auto;" />'
         "</div>"
     )
 
