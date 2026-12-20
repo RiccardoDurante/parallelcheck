@@ -1,5 +1,9 @@
 # Runtime requirements for the web demo (app.py).
-# The parallelcheck package itself only needs music21; gradio is pulled
-# in here for the HuggingFace Spaces / `python app.py` deployment.
+# The parallelcheck package itself only needs music21; gradio, verovio
+# and cairosvg are pulled in here for the HuggingFace Spaces /
+# `python app.py` deployment. On HuggingFace the Space image ships a
+# Cairo runtime, which cairosvg links against for PDF output.
 music21>=9.1
 gradio>=5.0
+verovio>=4.0
+cairosvg>=2.7
