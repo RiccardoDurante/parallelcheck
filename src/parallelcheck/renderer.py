@@ -101,7 +101,26 @@ def _svglib_usable() -> bool:
 # ---- Public rendering API -----------------------------------------------
 
 def render_svg(musicxml_path: str | Path, issues: list[ParallelIssue]) -> str:
-    """Render ``musicxml_path`` to SVG with issue notes colored red."""
+    """Render ``musicxml_path`` to SVG with issue notes colored red.
+
+    Page layout notes
+    -----------------
+    Options are in MusicXML "tenths" (1/40 mm by convention, as declared
+    by ``<scaling>`` in the file). A4 portrait is therefore
+    2100 × 2970 tenths (210 × 297 mm); we use uniform 150-tenth margins
+    (~37.5 mm) around the page, which leaves comfortable room for Verovio
+    to place part-name labels to the left of the first system.
+
+    ``header: "auto"`` tells Verovio to render ``<work-title>`` or
+    ``<movement-title>`` at the top of page 1; :func:`_annotated_musicxml`
+    guarantees a usable title (filename stem when none is in the file).
+
+    ``svgViewBox: False`` keeps absolute units and prevents the
+    user agent from auto-scaling the SVG — necessary for svglib's PDF
+    output to match the on-screen inline SVG.
+
+    Tested against Verovio 6.x (see ``verovio.toolkit().getVersion()``).
+    """
     if not svg_available():
         raise RendererUnavailable("Verovio is not installed (pip install parallelcheck[render])")
 
@@ -109,7 +128,18 @@ def render_svg(musicxml_path: str | Path, issues: list[ParallelIssue]) -> str:
 
     annotated = _annotated_musicxml(musicxml_path, issues)
     tk = verovio.toolkit()
-    tk.setOptions({"pageWidth": 2100, "pageHeight": 2970, "scale": 40, "adjustPageHeight": True})
+    tk.setOptions(
+        {
+            "pageWidth": 2100,
+            "pageHeight": 2970,
+            "pageMarginTop": 150,
+            "pageMarginBottom": 150,
+            "pageMarginLeft": 150,
+            "pageMarginRight": 150,
+            "header": "auto",
+            "svgViewBox": False,
+        }
+    )
     tk.loadData(annotated)
     page_count = tk.getPageCount() or 1
     return "\n".join(tk.renderToSVG(i) for i in range(1, page_count + 1))
@@ -170,13 +200,40 @@ def _pdf_via_svglib(svg: str, output_path: Path) -> None:
 
 # ---- Internals ----------------------------------------------------------
 
+_PLACEHOLDER_TITLES = {"", "music21 fragment"}
+
+
 def _annotated_musicxml(musicxml_path: str | Path, issues: list[ParallelIssue]) -> str:
-    """Return the MusicXML of the score with issue notes painted red."""
-    from music21 import converter, stream  # noqa: PLC0415
+    """Return the MusicXML of the score with issue notes painted red.
+
+    Also ensures the score carries a useful title so Verovio's
+    ``header="auto"`` has something human-readable to render. Verovio
+    renders ``<movement-title>`` in preference to ``<work-title>``, and
+    music21's export fills ``<movement-title>`` with the literal string
+    ``"Music21 Fragment"`` whenever no title was set on the stream. We
+    therefore treat *both* ``metadata.title`` and
+    ``metadata.movementName`` as placeholders when they're empty or set
+    to that string, and overwrite both with the file stem — anything
+    less and Verovio keeps the music21 placeholder.
+    """
+    from music21 import converter, metadata, stream  # noqa: PLC0415
     from music21.musicxml import m21ToXml  # noqa: PLC0415
 
-    parsed = converter.parse(Path(musicxml_path))
+    musicxml_path = Path(musicxml_path)
+    parsed = converter.parse(musicxml_path)
     score = parsed if isinstance(parsed, stream.Score) else _wrap_as_score(parsed)
+
+    if score.metadata is None:
+        score.metadata = metadata.Metadata()
+
+    existing_title = (score.metadata.title or "").strip().lower()
+    existing_movement = (score.metadata.movementName or "").strip().lower()
+    if (
+        existing_title in _PLACEHOLDER_TITLES
+        and existing_movement in _PLACEHOLDER_TITLES
+    ):
+        score.metadata.title = musicxml_path.stem
+        score.metadata.movementName = musicxml_path.stem
 
     targets = _targets_by_voice(issues)
     for index, part in enumerate(score.parts):
