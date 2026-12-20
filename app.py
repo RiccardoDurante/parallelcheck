@@ -59,11 +59,11 @@ def build_interface():
             file_types=[".musicxml", ".xml"],
             type="filepath",
         ),
-        outputs=gr.Textbox(label="Report", lines=20, show_copy_button=True),
+        outputs=gr.Textbox(label="Report", lines=20),
         examples=[[EXAMPLE_FILE]],
         title=TITLE,
         description=DESCRIPTION,
-        allow_flagging="never",
+        flagging_mode="never",
     )
 
 
