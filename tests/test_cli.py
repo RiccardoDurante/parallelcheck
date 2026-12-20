@@ -75,3 +75,52 @@ def test_compound_fifth_is_shown_as_P12_in_interval_annotation(capsys):
     # Compound fifth here is actually P19 (triple-octave fifth); the detector
     # categorises it as kind "P5" but the annotation shows the compound name.
     assert "(P19 -> P19)" in captured.out
+
+
+# ---- Optional --svg / --pdf flags ---------------------------------------
+
+def _renderer_svg_available() -> bool:
+    try:
+        from parallelcheck.renderer import svg_available  # noqa: PLC0415
+    except Exception:
+        return False
+    return svg_available()
+
+
+def _renderer_pdf_available() -> bool:
+    try:
+        from parallelcheck.renderer import pdf_available  # noqa: PLC0415
+    except Exception:
+        return False
+    return pdf_available()
+
+
+@pytest.mark.skipif(not _renderer_svg_available(), reason="Verovio not available")
+def test_svg_flag_writes_svg_file(tmp_path, capsys):
+    out = tmp_path / "out.svg"
+    exit_code = main([str(FIXTURES / "parallel_fifths_basic.musicxml"), "--svg", str(out)])
+    assert exit_code == 1  # issues are still reported
+    assert out.exists() and out.read_text(encoding="utf-8").lstrip().startswith("<")
+
+
+@pytest.mark.skipif(not _renderer_pdf_available(), reason="cairosvg backend unavailable")
+def test_pdf_flag_writes_pdf_file(tmp_path, capsys):
+    out = tmp_path / "out.pdf"
+    exit_code = main([str(FIXTURES / "parallel_fifths_basic.musicxml"), "--pdf", str(out)])
+    assert exit_code == 1
+    assert out.exists() and out.read_bytes()[:4] == b"%PDF"
+
+
+def test_svg_flag_warns_and_still_prints_report_when_renderer_missing(
+    monkeypatch, tmp_path, capsys
+):
+    import parallelcheck.cli as cli_mod  # noqa: PLC0415
+
+    monkeypatch.setattr(cli_mod, "_load_renderer", lambda: None)
+    out = tmp_path / "out.svg"
+    exit_code = main([str(FIXTURES / "parallel_fifths_basic.musicxml"), "--svg", str(out)])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "PARALLEL FIFTHS" in captured.out
+    assert "renderer" in captured.err.lower()
+    assert not out.exists()
