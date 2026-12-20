@@ -1,8 +1,10 @@
 """Gradio web demo for ParallelCheck.
 
 A minimal single-file web UI, designed to be deployed on HuggingFace Spaces.
-It calls the exact same analysis pipeline as the CLI and renders the same
-plain-text report.
+It runs the same analysis pipeline as the CLI, shows the plain-text report,
+and (when the optional ``[render]`` extra is available) renders the score
+as inline SVG with note heads in parallels painted red and offers the same
+annotated page as a downloadable PDF.
 
 Run locally::
 
@@ -11,6 +13,7 @@ Run locally::
 """
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from parallelcheck.cli import render_report
@@ -24,16 +27,17 @@ TITLE = "ParallelCheck"
 DESCRIPTION = (
     "Upload a **MusicXML** score and ParallelCheck will report any "
     "**parallel perfect fifths** or **parallel perfect octaves** between "
-    "its voices. Same engine as the CLI; see the "
+    "its voices, with the offending notes painted red on the score. "
+    "Same engine as the CLI; see the "
     "[repository](https://github.com/riccardodurante/parallelcheck) for details."
 )
 
 
 def analyze(file_path: str | None) -> str:
-    """Analyze a MusicXML file and return a plain-text report.
+    """Analyze a MusicXML file and return just the plain-text report.
 
-    ``file_path`` is the path supplied by Gradio's ``File`` component, or
-    ``None`` if the user has not uploaded anything yet.
+    Kept as a stable, dependency-free entry point for tests and for anyone
+    scripting the demo; see :func:`analyze_full` for the full web response.
     """
     if not file_path:
         return "Please upload a MusicXML file to analyze."
@@ -41,11 +45,74 @@ def analyze(file_path: str | None) -> str:
     path = Path(file_path)
     try:
         score = load_score(path)
-    except Exception as exc:  # music21 raises various types on malformed input
+    except Exception as exc:
         return f"Could not parse {path.name}: {exc}"
 
     issues = find_parallels(score)
     return render_report(path.name, score, issues)
+
+
+def analyze_full(file_path: str | None) -> tuple[str, str, str | None]:
+    """Return ``(report, svg_html, pdf_path)`` for the Gradio interface.
+
+    ``svg_html`` is an empty string and ``pdf_path`` is ``None`` when the
+    renderer backend is not available, when no file was uploaded, or when
+    the file could not be parsed — the text report still carries the
+    information in those cases.
+    """
+    if not file_path:
+        return ("Please upload a MusicXML file to analyze.", "", None)
+
+    path = Path(file_path)
+    try:
+        score = load_score(path)
+    except Exception as exc:
+        return (f"Could not parse {path.name}: {exc}", "", None)
+
+    issues = find_parallels(score)
+    report = render_report(path.name, score, issues)
+
+    svg_html, pdf_path = _render_outputs(path, issues)
+    return (report, svg_html, pdf_path)
+
+
+def _render_outputs(path: Path, issues) -> tuple[str, str | None]:
+    """Try to render SVG and PDF; return empty/None when any backend is absent."""
+    try:
+        from parallelcheck import renderer  # noqa: PLC0415
+    except Exception:
+        return ("", None)
+
+    svg_html = ""
+    if renderer.svg_available():
+        try:
+            svg_html = _wrap_svg_for_html(renderer.render_svg(path, issues))
+        except Exception as exc:
+            svg_html = f"<p><em>SVG rendering failed: {exc}</em></p>"
+
+    pdf_path: str | None = None
+    if renderer.pdf_available():
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix="parallelcheck_", suffix=".pdf", delete=False
+            ) as tmp:
+                tmp_name = tmp.name
+            renderer.render_pdf(path, issues, tmp_name)
+            pdf_path = tmp_name
+        except Exception:
+            pdf_path = None
+
+    return (svg_html, pdf_path)
+
+
+def _wrap_svg_for_html(svg: str) -> str:
+    """Wrap raw Verovio SVG in a scrollable div so wide scores stay readable."""
+    return (
+        '<div style="overflow-x:auto; max-width:100%; '
+        'background:#fff; padding:8px; border-radius:6px;">'
+        f"{svg}"
+        "</div>"
+    )
 
 
 def build_interface():
@@ -53,13 +120,17 @@ def build_interface():
     import gradio as gr  # noqa: PLC0415
 
     return gr.Interface(
-        fn=analyze,
+        fn=analyze_full,
         inputs=gr.File(
             label="MusicXML file",
             file_types=[".musicxml", ".xml"],
             type="filepath",
         ),
-        outputs=gr.Textbox(label="Report", lines=20),
+        outputs=[
+            gr.Textbox(label="Report", lines=16),
+            gr.HTML(label="Score (notes in parallels in red)"),
+            gr.File(label="Download annotated PDF"),
+        ],
         examples=[[EXAMPLE_FILE]],
         title=TITLE,
         description=DESCRIPTION,

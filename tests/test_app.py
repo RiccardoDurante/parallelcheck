@@ -43,3 +43,29 @@ def test_analyze_clean_fixture_reports_no_issues(app_module):
 def test_example_file_exists(app_module):
     example = Path(app_module.EXAMPLE_FILE)
     assert example.exists(), f"preloaded example missing: {example}"
+
+
+def test_analyze_full_returns_three_values(app_module):
+    report, svg_html, pdf_path = app_module.analyze_full(None)
+    assert "upload" in report.lower()
+    assert svg_html == ""
+    assert pdf_path is None
+
+
+def test_analyze_full_text_matches_plain_analyze(app_module):
+    sample = str(FIXTURES / "parallel_fifths_basic.musicxml")
+    report, _svg_html, _pdf = app_module.analyze_full(sample)
+    assert report == app_module.analyze(sample)
+
+
+def test_analyze_full_includes_svg_when_verovio_available(app_module):
+    try:
+        from parallelcheck.renderer import svg_available
+    except Exception:
+        pytest.skip("renderer module missing")
+    if not svg_available():
+        pytest.skip("Verovio not installed")
+    _report, svg_html, _pdf = app_module.analyze_full(
+        str(FIXTURES / "parallel_fifths_basic.musicxml")
+    )
+    assert "<svg" in svg_html.lower()
