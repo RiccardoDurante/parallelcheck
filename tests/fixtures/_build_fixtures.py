@@ -53,6 +53,34 @@ def _three_voice_score(
     return score
 
 
+def _satb_score(
+    soprano: list[str],
+    alto: list[str],
+    tenor: list[str],
+    bass: list[str],
+    *,
+    time_sig: str = "4/4",
+) -> stream.Score:
+    """Build a SATB score with one chord per measure (whole notes, 4/4)."""
+    assert len({len(soprano), len(alto), len(tenor), len(bass)}) == 1, (
+        "SATB voices must all have the same number of chords"
+    )
+    score = stream.Score()
+    for part_name, pitches in [
+        ("Soprano", soprano),
+        ("Alto", alto),
+        ("Tenor", tenor),
+        ("Bass", bass),
+    ]:
+        part = stream.Part()
+        part.partName = part_name
+        part.append(meter.TimeSignature(time_sig))
+        for pitch_name in pitches:
+            part.append(note.Note(pitch_name, quarterLength=4.0))  # one whole note / bar
+        score.insert(0, part)
+    return score
+
+
 def _write(score: stream.Score, filename: str) -> None:
     path = FIXTURES_DIR / filename
     score.write("musicxml", fp=path)
@@ -171,7 +199,83 @@ def main() -> None:
         "parallel_fifths_half_notes.musicxml",
     )
 
+    _write_satb_fixtures()
+
     print(f"Wrote fixtures to {FIXTURES_DIR}")
+
+
+def _write_satb_fixtures() -> None:
+    """Realistic SATB exercises: one chord per bar (whole notes), 4/4.
+
+    All four fixtures share the same chord progression:
+    I - IV - V - I - vi - ii - V - I in C major, with voicings in the
+    standard ranges (S F4-G5, A C4-D5, T G3-A4, B E2-E4). Errors in the
+    "parallel*" variants are listed above each builder.
+    """
+
+    # 13. Clean 8-bar SATB: no parallels.
+    _write(
+        _satb_score(
+            soprano=["C5", "C5", "B4", "C5", "C5", "D5", "D5", "C5"],
+            alto=["G4", "A4", "G4", "G4", "A4", "A4", "G4", "G4"],
+            tenor=["E4", "F4", "D4", "E4", "E4", "F4", "D4", "E4"],
+            bass=["C3", "F3", "G3", "C3", "A2", "D3", "G2", "C3"],
+        ),
+        "harmony_4voices_8bars_clean.musicxml",
+    )
+
+    # 14. Three parallel perfect fifths across three different voice pairs:
+    #   m1 -> m2  Alto-Bass      G4 C5 / C3 F3     (compound P5, P12)
+    #   m3 -> m4  Tenor-Bass     D4 G3 / G3 C3     (simple P5)
+    #   m5 -> m6  Soprano-Tenor  C5 D5 / F4 G4     (simple P5)
+    _write(
+        _satb_score(
+            soprano=["C5", "C5", "B4", "C5", "C5", "D5", "D5", "C5"],
+            alto=["G4", "C5", "G4", "G4", "A4", "A4", "G4", "G4"],
+            tenor=["E4", "F4", "D4", "G3", "F4", "G4", "D4", "E4"],
+            bass=["C3", "F3", "G3", "C3", "A2", "D3", "G2", "C3"],
+        ),
+        "harmony_4voices_8bars_parallel5.musicxml",
+    )
+
+    # 15. Two parallel perfect octaves between tenor and bass:
+    #   m1 -> m2  Tenor-Bass     C4 F4 / C3 F3     (P8)
+    #   m4 -> m5  Tenor-Bass     C4 A3 / C3 A2     (P8)
+    _write(
+        _satb_score(
+            soprano=["C5", "C5", "B4", "C5", "C5", "D5", "D5", "C5"],
+            alto=["G4", "A4", "G4", "G4", "A4", "A4", "G4", "G4"],
+            tenor=["C4", "F4", "D4", "C4", "A3", "F4", "D4", "E4"],
+            bass=["C3", "F3", "G3", "C3", "A2", "D3", "G2", "C3"],
+        ),
+        "harmony_4voices_8bars_parallel8.musicxml",
+    )
+
+    # 16. 32-bar mixed. The 8-chord progression is played four times;
+    # five voice-leading errors are salted across the piece (one P8,
+    # four P5s), involving three different voice pairs:
+    #   m1  -> m2   Alto-Bass       P5
+    #   m9  -> m10  Tenor-Bass      P8
+    #   m19 -> m20  Tenor-Bass      P5
+    #   m25 -> m26  Alto-Bass       P5
+    #   m29 -> m30  Soprano-Tenor   P5
+    # Tenor at m21 is nudged off P12-above-bass so the m20->m21
+    # transition does NOT itself become another parallel.
+    sop = ["C5", "C5", "B4", "C5", "C5", "D5", "D5", "C5"] * 4
+    alt = ["G4", "A4", "G4", "G4", "A4", "A4", "G4", "G4"] * 4
+    ten = ["E4", "F4", "D4", "E4", "E4", "F4", "D4", "E4"] * 4
+    bas = ["C3", "F3", "G3", "C3", "A2", "D3", "G2", "C3"] * 4
+    alt[1] = "C5"    # m2  A-B  P5
+    ten[8] = "C4"    # m9  T-B  P8
+    ten[19] = "G3"   # m20 T-B  P5
+    ten[20] = "C4"   # m21 preserve vi chord but break the P12 side-effect
+    alt[25] = "C5"   # m26 A-B  P5
+    ten[28] = "F4"   # m29 S-T  P5
+    ten[29] = "G4"   # m30 S-T  P5
+    _write(
+        _satb_score(soprano=sop, alto=alt, tenor=ten, bass=bas),
+        "harmony_4voices_32bars_mixed.musicxml",
+    )
 
 
 if __name__ == "__main__":
