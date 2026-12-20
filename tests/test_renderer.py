@@ -83,6 +83,26 @@ def test_render_pdf_writes_a_nontrivial_pdf(tmp_path, pdf_backend):
     assert out.stat().st_size > 1024  # a trivially empty PDF would be under 1 KiB
 
 
+def _pdf_page_count(path) -> int:
+    """Count ``/Type /Page`` object headers in a PDF; cheap, no library needed."""
+    raw = path.read_bytes()
+    return len(re.findall(rb"/Type\s*/Page[^s]", raw))
+
+
+def test_render_pdf_paginates_long_scores(tmp_path, pdf_backend):
+    """A 32-bar SATB score doesn't fit on one A4 page — the PDF must
+    carry at least two ``/Type /Page`` objects."""
+    fixture = FIXTURES / "harmony_4voices_32bars_mixed.musicxml"
+    score = load_score(fixture)
+    issues = find_parallels(score)
+    out = tmp_path / "long.pdf"
+    renderer.render_pdf(fixture, issues, out)
+    assert out.read_bytes()[:4] == b"%PDF"
+    assert _pdf_page_count(out) >= 2, (
+        "32-bar SATB score should paginate to at least 2 pages on A4"
+    )
+
+
 # ---- Availability flags are safe to call unconditionally ----------------
 
 def test_availability_flags_are_booleans():
