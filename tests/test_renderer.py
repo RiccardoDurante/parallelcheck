@@ -1,0 +1,84 @@
+"""Tests for the optional SVG/PDF renderer.
+
+The renderer depends on Verovio (for SVG) and cairosvg (for PDF). Both are
+declared as an optional ``[render]`` extra, so these tests are skipped when
+the backends are not present on the host.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from parallelcheck.detector import find_parallels
+from parallelcheck.parser import load_score
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+renderer = pytest.importorskip("parallelcheck.renderer")
+
+
+# ---- SVG tests -----------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def svg_backend():
+    if not renderer.svg_available():
+        pytest.skip("Verovio not available")
+
+
+def _count_red_notes(svg: str) -> int:
+    """Count SVG groups rendered in red.
+
+    Verovio translates a MusicXML ``color="#FF0000"`` on a note into inline
+    ``color="#FF0000"`` or ``fill="#FF0000"`` on the generated <g class="note">.
+    We match either spelling, case-insensitive.
+    """
+    note_groups = re.findall(r'<g\b[^>]*class="[^"]*\bnote\b[^"]*"[^>]*>', svg)
+    return sum(
+        1 for g in note_groups
+        if re.search(r'(?:color|fill)\s*=\s*"#(?:ff0000|FF0000)"', g, re.IGNORECASE)
+    )
+
+
+def test_render_svg_colors_three_parallel_fifth_pairs(svg_backend):
+    score = load_score(FIXTURES / "parallel_fifths_basic.musicxml")
+    issues = find_parallels(score)
+    svg = renderer.render_svg(FIXTURES / "parallel_fifths_basic.musicxml", issues)
+    assert svg.lstrip().startswith("<"), "expected SVG markup"
+    # 3 consecutive parallel fifths involve a run of 4 notes in each voice
+    # (G4-A4-B4-C5 and C4-D4-E4-F4 here), so 8 unique note attacks are
+    # colored — adjacent pairs share their middle notes.
+    assert _count_red_notes(svg) == 8
+
+
+def test_render_svg_colors_nothing_on_clean_fixture(svg_backend):
+    score = load_score(FIXTURES / "clean_thirds_sixths.musicxml")
+    issues = find_parallels(score)
+    assert issues == []
+    svg = renderer.render_svg(FIXTURES / "clean_thirds_sixths.musicxml", issues)
+    assert _count_red_notes(svg) == 0
+
+
+# ---- PDF tests -----------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def pdf_backend():
+    if not renderer.pdf_available():
+        pytest.skip("cairosvg backend not available (Cairo DLL missing?)")
+
+
+def test_render_pdf_writes_a_pdf_file(tmp_path, pdf_backend):
+    score = load_score(FIXTURES / "parallel_fifths_basic.musicxml")
+    issues = find_parallels(score)
+    out = tmp_path / "out.pdf"
+    renderer.render_pdf(FIXTURES / "parallel_fifths_basic.musicxml", issues, out)
+    assert out.exists() and out.stat().st_size > 0
+    assert out.read_bytes()[:4] == b"%PDF"
+
+
+# ---- Availability flags are safe to call unconditionally ----------------
+
+def test_availability_flags_are_booleans():
+    assert isinstance(renderer.svg_available(), bool)
+    assert isinstance(renderer.pdf_available(), bool)
