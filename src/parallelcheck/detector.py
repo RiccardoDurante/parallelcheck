@@ -54,7 +54,7 @@ def _check_pair(v1: Voice, v2: Voice) -> list[ParallelIssue]:
     by_onset_2 = {e.onset: e for e in v2.events}
     shared = sorted(set(by_onset_1) & set(by_onset_2))
     out: list[ParallelIssue] = []
-    for onset_before, onset_after in zip(shared, shared[1:]):
+    for onset_before, onset_after in zip(shared, shared[1:], strict=False):
         e1a, e1b = by_onset_1[onset_before], by_onset_1[onset_after]
         e2a, e2b = by_onset_2[onset_before], by_onset_2[onset_after]
         # Both voices must actually move: a repeated/held interval is not parallel.

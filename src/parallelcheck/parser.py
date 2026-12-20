@@ -4,9 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from music21 import converter
+from music21 import converter, stream
 from music21 import pitch as m21pitch
-from music21 import stream
 
 
 @dataclass(frozen=True)
@@ -56,10 +55,11 @@ def load_score(path: str | Path) -> ScoreData:
         name = (part.partName or part.id or f"Voice {index + 1}").strip() or f"Voice {index + 1}"
         events: list[NoteEvent] = []
         for element in part.flatten().notes:
-            if element.isChord:
-                pitch = max(element.pitches, key=lambda p: p.ps)
-            else:
-                pitch = element.pitch
+            pitch = (
+                max(element.pitches, key=lambda p: p.ps)
+                if element.isChord
+                else element.pitch
+            )
             measure = element.measureNumber or 1
             events.append(NoteEvent(onset=float(element.offset), measure=measure, pitch=pitch))
         voices.append(Voice(name=name, events=tuple(events)))
