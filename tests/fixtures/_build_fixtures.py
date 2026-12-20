@@ -142,10 +142,11 @@ def main() -> None:
     )
 
     # 10. d5 -> P5: unequal fifths, NOT forbidden parallels under v0.1 rules.
+    #     Deliberately two notes only, so the single transition is d5 -> P5.
     _write(
         _two_voice_score(
-            soprano=[("F5", 1), ("E5", 1), ("D5", 1)],
-            bass=[("B3", 1), ("A3", 1), ("G3", 1)],
+            soprano=[("F5", 2), ("E5", 2)],
+            bass=[("B3", 2), ("A3", 2)],
         ),
         "d5_to_p5_no_parallel.musicxml",
     )
