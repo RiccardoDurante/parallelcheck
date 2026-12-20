@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import TextIO
 
 from parallelcheck import __version__
 from parallelcheck.detector import ParallelIssue, find_parallels
@@ -21,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
 
     score = load_score(args.file)
     issues = find_parallels(score)
-    _render_report(args.file, score, issues, sys.stdout)
+    sys.stdout.write(render_report(args.file.name, score, issues))
     return 1 if issues else 0
 
 
@@ -39,37 +38,43 @@ def _build_argparser() -> argparse.ArgumentParser:
     return parser
 
 
-def _render_report(
-    path: Path,
+def render_report(
+    display_name: str,
     score: ScoreData,
     issues: list[ParallelIssue],
-    out: TextIO,
-) -> None:
+) -> str:
+    """Render the analysis report as a plain-text string."""
     bars_word = "bar" if score.n_measures == 1 else "bars"
     voices_word = "voice" if len(score.voices) == 1 else "voices"
-    out.write(
-        f"\nAnalyzing {path.name} "
-        f"({score.n_measures} {bars_word}, {len(score.voices)} {voices_word})\n"
+    lines: list[str] = []
+    lines.append(
+        f"\nAnalyzing {display_name} "
+        f"({score.n_measures} {bars_word}, {len(score.voices)} {voices_word})"
     )
 
     fifths = [i for i in issues if i.kind == "P5"]
     octaves = [i for i in issues if i.kind == "P8"]
 
     if fifths:
-        out.write(f"\nPARALLEL FIFTHS ({len(fifths)}):\n")
+        lines.append("")
+        lines.append(f"PARALLEL FIFTHS ({len(fifths)}):")
         for issue in fifths:
-            out.write("  " + _format_issue(issue) + "\n")
+            lines.append("  " + _format_issue(issue))
 
     if octaves:
-        out.write(f"\nPARALLEL OCTAVES ({len(octaves)}):\n")
+        lines.append("")
+        lines.append(f"PARALLEL OCTAVES ({len(octaves)}):")
         for issue in octaves:
-            out.write("  " + _format_issue(issue) + "\n")
+            lines.append("  " + _format_issue(issue))
 
+    lines.append("")
     if issues:
         plural = "s" if len(issues) != 1 else ""
-        out.write(f"\n{len(issues)} issue{plural} found.\n")
+        lines.append(f"{len(issues)} issue{plural} found.")
     else:
-        out.write("\nNo parallel fifths or octaves found.\n")
+        lines.append("No parallel fifths or octaves found.")
+
+    return "\n".join(lines) + "\n"
 
 
 def _format_issue(issue: ParallelIssue) -> str:
