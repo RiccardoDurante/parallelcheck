@@ -156,7 +156,11 @@ def _render_svg_pages(
             "pageHeight": 2970,
             "pageMarginTop": 150,
             "pageMarginBottom": 150,
-            "pageMarginLeft": 150,
+            # Bumped from 150 so part-name labels never sit on top of the
+            # first staff line even after the SATB rename in
+            # :func:`_split_chord_parts`; 300 tenths (~75 mm) leaves room
+            # for one or two characters of label with the default font.
+            "pageMarginLeft": 300,
             "pageMarginRight": 150,
             "header": "encoded",
             "svgViewBox": False,
@@ -301,102 +305,155 @@ def _annotated_musicxml(musicxml_path: str | Path, issues: list[ParallelIssue]) 
         or musicxml_path.stem
     )
 
-    _paint_targets(score, _targets_by_voice(issues))
+    voice_map = _split_chord_parts(score)
+    _paint_targets(score, _targets_by_voice(issues), voice_map)
 
     exported = m21ToXml.GeneralObjectExporter(score).parse().decode("utf-8")
     return _inject_centered_title_credit(exported, title_for_credit)
 
 
-def _paint_targets(
-    score,
-    targets: dict[str, set[tuple[int, float, str]]],
-) -> None:
-    """Paint every target note red, chord-aware.
+def _split_chord_parts(score) -> dict[str, int]:
+    """In-place rewrite: expand every chord-bearing part into one single-note
+    part per chord slot, with a compact ``partName`` suitable for Verovio
+    labelling.
 
-    Voice names flow through the parser's chord-explosion scheme:
-    ``"<part> (top)" / "(bottom)"`` for 2-note piano-score chords,
-    ``"<part> (N)"`` for 3+ note chords, and the bare part name for
-    single-note parts. We mirror that scheme to resolve each voice
-    name to a ``(part_index, slot_index)`` pair, then colour either the
-    single ``<note>`` (slot path) or the specific ``<note>`` *inside*
-    the chord (via music21's ``chord._notes[i].style.color``).
+    Returns a dict ``voice_name -> part_index`` where ``voice_name`` follows
+    the parser's scheme (``"<base> (top)"/"(bottom)"`` or ``"<base> (N)"``,
+    plus the bare base-name for single-note parts), so the caller can resolve
+    each :class:`ParallelIssue`'s voice to its (now single-note) rendering
+    part.
+
+    Rename rules for the new parts:
+
+    - **Piano-score SATB** (exactly 2 input parts, both carrying 2-note
+      chords → 4 new parts): the four new parts are relabeled
+      ``"S"``, ``"A"``, ``"T"``, ``"B"`` top-first. Keeps Verovio's left
+      margin compact and makes the rendered score read as a four-voice
+      exercise.
+    - **Any other chord layout**: the new part names keep the base name and
+      pick up a compact suffix — ``"(t)"``/``"(b)"`` for 2 slots,
+      ``"(N)"`` for 3+ slots.
+    - **Single-note parts**: kept as-is with their original ``partName``.
     """
-    voice_map = _map_voices_to_slots(score)
-    parts = list(score.parts)
-    for part_idx, part in enumerate(parts):
-        # voices of this part that actually have targets
-        voices_here = {
-            name: slot
-            for name, (pi, slot) in voice_map.items()
-            if pi == part_idx and name in targets
-        }
-        if not voices_here:
-            continue
-        for element in part.flatten().notes:
-            measure = element.measureNumber or 1
-            offset = float(element.offset)
-            if getattr(element, "isChord", False) and len(element.pitches) > 1:
-                # Sort chord pitches top-first the same way the parser does,
-                # keeping the original index so we can colour the right
-                # <note> inside the chord via chord._notes[original_index].
-                indexed = sorted(
-                    enumerate(element.pitches),
-                    key=lambda pair: pair[1].ps,
-                    reverse=True,
-                )
-                for slot, (orig_idx, pitch) in enumerate(indexed):
-                    pitch_name = pitch.nameWithOctave
-                    for voice_name, voice_slot in voices_here.items():
-                        if voice_slot != slot:
-                            continue
-                        if (measure, offset, pitch_name) in targets[voice_name]:
-                            element._notes[orig_idx].style.color = _RED
-                            break
-            else:
-                pitch_name = element.pitch.nameWithOctave
-                for voice_name, voice_slot in voices_here.items():
-                    if voice_slot != 0:
-                        continue
-                    if (measure, offset, pitch_name) in targets[voice_name]:
-                        element.style.color = _RED
-                        break
+    from copy import deepcopy  # noqa: PLC0415
 
+    from music21 import chord as m21chord  # noqa: PLC0415
+    from music21 import note as m21note  # noqa: PLC0415
 
-def _map_voices_to_slots(score) -> dict[str, tuple[int, int]]:
-    """Mirror parser naming: voice_name -> (part_index, slot_index).
-
-    A single-note part contributes one entry ``base_name -> (i, 0)``.
-    A chord-bearing part contributes one entry per slot, named
-    ``"base (top)"/"(bottom)"`` or ``"base (N)"``. Colliding base names
-    across parts are disambiguated with the 1-based part index, exactly
-    like :mod:`parallelcheck.parser` does.
-    """
-    parts = list(score.parts)
-    base_names = [_part_name(part, i) for i, part in enumerate(parts)]
+    old_parts = list(score.parts)
+    base_names = [_part_name(p, i) for i, p in enumerate(old_parts)]
     duplicates = {n for n in base_names if base_names.count(n) > 1}
     if duplicates:
         base_names = [
             f"{n} {i + 1}" if n in duplicates else n
             for i, n in enumerate(base_names)
         ]
-    out: dict[str, tuple[int, int]] = {}
-    for i, (part, base) in enumerate(zip(parts, base_names, strict=True)):
-        max_chord = max(
-            (len(el.pitches) for el in part.flatten().notes if el.isChord),
-            default=0,
-        )
+
+    chord_sizes = [
+        max((len(el.pitches) for el in p.flatten().notes if el.isChord), default=0)
+        for p in old_parts
+    ]
+    is_satb_piano_score = len(old_parts) == 2 and chord_sizes == [2, 2]
+    satb_labels = ["S", "A", "T", "B"]
+
+    voice_map: dict[str, int] = {}
+    new_parts: list = []
+    satb_index = 0
+    for i, part in enumerate(old_parts):
+        max_chord = chord_sizes[i]
         if max_chord <= 1:
-            out[base] = (i, 0)
+            new_parts.append(part)
+            voice_map[base_names[i]] = len(new_parts) - 1
             continue
-        for slot, name in enumerate(_slot_names(base, max_chord)):
-            out[name] = (i, slot)
-    return out
+        slot_names = _slot_names(base_names[i], max_chord)
+        for slot in range(max_chord):
+            p_copy = deepcopy(part)
+            for el in list(p_copy.flatten().notes):
+                if not isinstance(el, m21chord.Chord):
+                    continue
+                parent = el.activeSite
+                if parent is None:
+                    continue
+                top_first = sorted(el.pitches, key=lambda p: p.ps, reverse=True)
+                if slot < len(top_first):
+                    new_note = m21note.Note(top_first[slot])
+                    new_note.quarterLength = el.quarterLength
+                    parent.replace(el, new_note)
+                else:
+                    parent.remove(el)
+            label = (
+                satb_labels[satb_index]
+                if is_satb_piano_score
+                else _compact_slot_label(base_names[i], slot, max_chord)
+            )
+            p_copy.partName = label
+            p_copy.partAbbreviation = label
+            # deepcopy preserves .id, so two copies of the same source part
+            # would collide and music21's exporter silently drops one of
+            # them; force a fresh id per copy.
+            p_copy.id = f"{p_copy.id}-slot{slot}"
+            if is_satb_piano_score:
+                satb_index += 1
+            new_parts.append(p_copy)
+            voice_map[slot_names[slot]] = len(new_parts) - 1
+
+    # Swap parts in the score only when we actually split something.
+    if any(mc >= 2 for mc in chord_sizes):
+        from music21 import layout  # noqa: PLC0415
+
+        for p in old_parts:
+            score.remove(p)
+        for p in new_parts:
+            score.insert(0, p)
+        # Any pre-existing StaffGroup (e.g. the piano brace created when
+        # music21 split a <staves>2</staves> source into two PartStaff
+        # objects) still points at the removed parts; left in place it
+        # confuses the exporter into dropping one of the new parts. Drop
+        # every StaffGroup — we always render the split parts as four
+        # independent staves.
+        for group in list(score.getElementsByClass(layout.StaffGroup)):
+            score.remove(group)
+
+    return voice_map
+
+
+def _compact_slot_label(base: str, slot: int, n_slots: int) -> str:
+    if n_slots == 2:
+        return f"{base} ({'t' if slot == 0 else 'b'})"
+    return f"{base} ({slot + 1})"
 
 
 def _slot_names(base: str, n: int) -> list[str]:
     if n == 2:
         return [f"{base} (top)", f"{base} (bottom)"]
     return [f"{base} ({i + 1})" for i in range(n)]
+
+
+def _paint_targets(
+    score,
+    targets: dict[str, set[tuple[int, float, str]]],
+    voice_map: dict[str, int],
+) -> None:
+    """Colour every target note red. After :func:`_split_chord_parts` every
+    rendered part is single-note, so the match is straightforward: find the
+    rendering part for the issue's voice name, then colour notes whose
+    (measure, onset, pitch) triple is wanted."""
+    parts = list(score.parts)
+    for voice_name, wanted in targets.items():
+        part_idx = voice_map.get(voice_name)
+        if part_idx is None or part_idx >= len(parts):
+            continue
+        for element in parts[part_idx].flatten().notes:
+            measure = element.measureNumber or 1
+            offset = float(element.offset)
+            if getattr(element, "isChord", False) and len(element.pitches) > 1:
+                # Defensive: a chord slipping past the split still colours
+                # the top pitch, mirroring the pre-0.5 behaviour.
+                pitch_name = max(element.pitches, key=lambda p: p.ps).nameWithOctave
+            else:
+                pitch_name = element.pitch.nameWithOctave
+            if (measure, offset, pitch_name) in wanted:
+                element.style.color = _RED
 
 
 def _inject_centered_title_credit(musicxml: str, title: str) -> str:

@@ -60,6 +60,40 @@ def test_render_svg_colors_nothing_on_clean_fixture(svg_backend):
     assert _count_red_notes(svg) == 0
 
 
+def test_render_svg_piano_score_uses_satb_labels_left_of_first_barline(svg_backend):
+    """Regression for the label-overlap bug: a piano-score SATB must render
+    with four short labels (S, A, T, B) sitting to the left of the first
+    barline — not the full virtual-voice names overlapping the staves."""
+    fixture = FIXTURES / "piano_score_satb_two_parts.musicxml"
+    score = load_score(fixture)
+    issues = find_parallels(score)
+    svg = renderer.render_svg(fixture, issues)
+
+    # Every label is short (1 char) for SATB.
+    short_labels = {
+        t.strip()
+        for t in re.findall(r"<tspan[^>]*>([^<]+)</tspan>", svg)
+        if 0 < len(t.strip()) < 5
+    }
+    assert {"S", "A", "T", "B"}.issubset(short_labels), (
+        f"expected S/A/T/B labels in SVG, found {short_labels!r}"
+    )
+
+    # Every label occurs before the first barline in the SVG source order:
+    # Verovio emits labels at the system head and barlines after the first
+    # measure, so a label-overlap bug would push label markup past the first
+    # <g class="barLine"...> group.
+    first_barline = re.search(r'<g\b[^>]*class="[^"]*\bbarLine\b', svg)
+    assert first_barline is not None, "expected at least one barLine in the SVG"
+    for label in ("S", "A", "T", "B"):
+        m = re.search(rf"<tspan[^>]*>{label}</tspan>", svg)
+        assert m is not None, f"label {label!r} missing from SVG"
+        assert m.start() < first_barline.start(), (
+            f"label {label!r} appears after the first barline — it would "
+            "overlap the staves"
+        )
+
+
 def test_render_svg_colors_piano_score_virtual_voices(svg_backend):
     """Regression for the chord-aware colouring: when a parallel is reported
     on a virtual ``(top)``/``(bottom)`` voice, the matching pitch *inside*
