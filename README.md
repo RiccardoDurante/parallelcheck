@@ -138,7 +138,11 @@ happens at the next shared onset. Scores with heavily independent rhythms
 between voices may therefore miss parallels that a strict interpretation
 would flag.
 
-Chords inside a single-voice part are reduced to their **top pitch**.
+Piano-score SATB — one chord per staff, soprano+alto in the treble staff
+and tenor+bass in the bass staff — is supported: each chord is split into
+one voice per note (top-first), so a two-staff piano score becomes four
+voices named `… (top)` and `… (bottom)`. The split is based on sounding
+pitch, so a voice crossing is reflected in the labels.
 
 ## Future work
 
@@ -154,6 +158,10 @@ revisiting:
 - Grouped reporting: cluster adjacent parallels from the same voice pair.
 - JSON output and LilyPond annotations (the annotated PDF is already
   available via `--pdf`).
+- `--satb` flag: when a piano score is detected, map the four exploded
+  voices to `Soprano` / `Alto` / `Tenor` / `Bass` by staff position
+  instead of the generic `(top)` / `(bottom)` labels, for tonal-harmony
+  exercises.
 
 ## Development
 

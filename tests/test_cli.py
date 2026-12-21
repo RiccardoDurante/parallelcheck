@@ -77,6 +77,30 @@ def test_compound_fifth_is_shown_as_P12_in_interval_annotation(capsys):
     assert "(P19 -> P19)" in captured.out
 
 
+def test_piano_score_two_parts_reports_three_parallels_and_exits_one(capsys):
+    """SATB piano score (two parts) is split into 4 voices and the detector
+    finds the hand-verified 1 P5 + 2 P8 budget."""
+    exit_code = main([str(FIXTURES / "piano_score_satb_two_parts.musicxml")])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "(3 bars, 4 voices)" in captured.out
+    assert "PARALLEL FIFTHS (1):" in captured.out
+    assert "PARALLEL OCTAVES (2):" in captured.out
+    assert "3 issues found." in captured.out
+
+
+def test_piano_score_single_part_two_staves_reports_same_parallels(capsys):
+    """Dorico-style single-part + <staves>2</staves> yields the same report
+    as the equivalent two-parts fixture."""
+    exit_code = main([str(FIXTURES / "piano_score_satb_single_part.musicxml")])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "(3 bars, 4 voices)" in captured.out
+    assert "PARALLEL FIFTHS (1):" in captured.out
+    assert "PARALLEL OCTAVES (2):" in captured.out
+    assert "3 issues found." in captured.out
+
+
 # ---- Optional --svg / --pdf flags ---------------------------------------
 
 def _renderer_svg_available() -> bool:

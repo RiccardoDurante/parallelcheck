@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from music21 import meter, note, stream
+from music21 import chord, meter, note, stream
 
 FIXTURES_DIR = Path(__file__).parent
 
@@ -200,8 +200,83 @@ def main() -> None:
     )
 
     _write_satb_fixtures()
+    _write_piano_score_fixtures()
 
     print(f"Wrote fixtures to {FIXTURES_DIR}")
+
+
+def _piano_score_two_parts(
+    treble: list[tuple[str, str]],
+    bass: list[tuple[str, str]],
+) -> stream.Score:
+    """Build a piano-score SATB as two separate parts (Finale/MuseScore style).
+
+    Each part is named "Piano" and contains one 2-note whole-note chord per
+    measure. ``treble`` holds (soprano, alto) pairs; ``bass`` holds
+    (tenor, bass) pairs.
+    """
+    assert len(treble) == len(bass), "Treble and bass must have the same bar count"
+    score = stream.Score()
+    for part_name, pairs in [("Piano", treble), ("Piano", bass)]:
+        part = stream.Part()
+        part.partName = part_name
+        part.append(meter.TimeSignature("4/4"))
+        for top, bottom in pairs:
+            part.append(chord.Chord([top, bottom], quarterLength=4.0))
+        score.insert(0, part)
+    return score
+
+
+def _piano_score_three_note_chords(progression: list[tuple[str, str, str]]) -> stream.Score:
+    """Build a single-part piano-score with 3-note whole-note chords.
+
+    Used to exercise the parser's n-slot explosion beyond the SATB case.
+    """
+    score = stream.Score()
+    part = stream.Part()
+    part.partName = "Piano"
+    part.append(meter.TimeSignature("4/4"))
+    for top, mid, bottom in progression:
+        part.append(chord.Chord([top, mid, bottom], quarterLength=4.0))
+    score.insert(0, part)
+    return score
+
+
+def _write_piano_score_fixtures() -> None:
+    """Piano-score SATB (two staves, chords per staff).
+
+    Error budget verified against the actual detector output:
+
+    - `piano_score_satb_two_parts` (3 bars):
+        S: C5 D5 F5    A: E4 G4 A4
+        T: G3 A3 F3    B: C3 D3 G3
+      Note: in m.3 the bass-staff chord is {F3, G3}, so slot-wise the
+      "top" of the bass staff is G3 (B) and the "bottom" is F3 (T) —
+      a voice crossing. Hence "Piano 2 (bottom)" = C3 D3 F3 and the
+      m.2->m.3 P8 is reported on the F3 line, not G3.
+
+      m1->m2  T-B  G3 C3 -> A3 D3   (P5 -> P5)    parallel P5
+      m1->m2  S-B  C5 C3 -> D5 D3   (P15 -> P15)  parallel P8
+      m2->m3  S-B  D5 D3 -> F5 F3   (P15 -> P15)  parallel P8
+      Total: 1 P5 + 2 P8 = 3 issues.
+    """
+    # 17. Piano-score SATB as two separate parts (Finale / MuseScore style).
+    _write(
+        _piano_score_two_parts(
+            treble=[("C5", "E4"), ("D5", "G4"), ("F5", "A4")],
+            bass=[("G3", "C3"), ("A3", "D3"), ("F3", "G3")],
+        ),
+        "piano_score_satb_two_parts.musicxml",
+    )
+
+    # 18. Three-note chord progression in a single part — used to verify
+    #     n-slot explosion (top / middle / bottom) beyond the SATB case.
+    _write(
+        _piano_score_three_note_chords(
+            progression=[("C5", "E4", "C4"), ("D5", "F4", "D4"), ("E5", "G4", "E4")],
+        ),
+        "piano_score_three_note_chords.musicxml",
+    )
 
 
 def _write_satb_fixtures() -> None:
