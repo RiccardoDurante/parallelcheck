@@ -60,6 +60,24 @@ def test_render_svg_colors_nothing_on_clean_fixture(svg_backend):
     assert _count_red_notes(svg) == 0
 
 
+def test_render_svg_colors_piano_score_virtual_voices(svg_backend):
+    """Regression for the chord-aware colouring: when a parallel is reported
+    on a virtual ``(top)``/``(bottom)`` voice, the matching pitch *inside*
+    the chord must end up red in the SVG — not the whole chord, and not
+    nothing at all."""
+    fixture = FIXTURES / "piano_score_satb_two_parts.musicxml"
+    score = load_score(fixture)
+    issues = find_parallels(score)
+    assert len(issues) == 3, "fixture must still report the known 1 P5 + 2 P8 budget"
+    svg = renderer.render_svg(fixture, issues)
+    # 3 issues span 2 contiguous transitions on each of 2 voice pairs.
+    # The attacks that get painted are (top): C5 D5 F5 (soprano, 3 notes)
+    # and (bottom-of-bass-staff): C3 D3 F3 (bass, 3 notes), plus the
+    # T-B pair on m1->m2 (G3, A3 from bass-staff "top", 2 notes). Red-note
+    # count is therefore 3 + 3 + 2 = 8.
+    assert _count_red_notes(svg) == 8
+
+
 # ---- PDF tests -----------------------------------------------------------
 
 @pytest.fixture(scope="module")

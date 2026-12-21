@@ -301,21 +301,102 @@ def _annotated_musicxml(musicxml_path: str | Path, issues: list[ParallelIssue]) 
         or musicxml_path.stem
     )
 
-    targets = _targets_by_voice(issues)
-    for index, part in enumerate(score.parts):
-        voice_name = _part_name(part, index)
-        wanted = targets.get(voice_name)
-        if not wanted:
-            continue
-        for note in part.flatten().notes:
-            measure = note.measureNumber or 1
-            offset = float(note.offset)
-            pitch_name = _top_pitch_name(note)
-            if (measure, offset, pitch_name) in wanted:
-                note.style.color = _RED
+    _paint_targets(score, _targets_by_voice(issues))
 
     exported = m21ToXml.GeneralObjectExporter(score).parse().decode("utf-8")
     return _inject_centered_title_credit(exported, title_for_credit)
+
+
+def _paint_targets(
+    score,
+    targets: dict[str, set[tuple[int, float, str]]],
+) -> None:
+    """Paint every target note red, chord-aware.
+
+    Voice names flow through the parser's chord-explosion scheme:
+    ``"<part> (top)" / "(bottom)"`` for 2-note piano-score chords,
+    ``"<part> (N)"`` for 3+ note chords, and the bare part name for
+    single-note parts. We mirror that scheme to resolve each voice
+    name to a ``(part_index, slot_index)`` pair, then colour either the
+    single ``<note>`` (slot path) or the specific ``<note>`` *inside*
+    the chord (via music21's ``chord._notes[i].style.color``).
+    """
+    voice_map = _map_voices_to_slots(score)
+    parts = list(score.parts)
+    for part_idx, part in enumerate(parts):
+        # voices of this part that actually have targets
+        voices_here = {
+            name: slot
+            for name, (pi, slot) in voice_map.items()
+            if pi == part_idx and name in targets
+        }
+        if not voices_here:
+            continue
+        for element in part.flatten().notes:
+            measure = element.measureNumber or 1
+            offset = float(element.offset)
+            if getattr(element, "isChord", False) and len(element.pitches) > 1:
+                # Sort chord pitches top-first the same way the parser does,
+                # keeping the original index so we can colour the right
+                # <note> inside the chord via chord._notes[original_index].
+                indexed = sorted(
+                    enumerate(element.pitches),
+                    key=lambda pair: pair[1].ps,
+                    reverse=True,
+                )
+                for slot, (orig_idx, pitch) in enumerate(indexed):
+                    pitch_name = pitch.nameWithOctave
+                    for voice_name, voice_slot in voices_here.items():
+                        if voice_slot != slot:
+                            continue
+                        if (measure, offset, pitch_name) in targets[voice_name]:
+                            element._notes[orig_idx].style.color = _RED
+                            break
+            else:
+                pitch_name = element.pitch.nameWithOctave
+                for voice_name, voice_slot in voices_here.items():
+                    if voice_slot != 0:
+                        continue
+                    if (measure, offset, pitch_name) in targets[voice_name]:
+                        element.style.color = _RED
+                        break
+
+
+def _map_voices_to_slots(score) -> dict[str, tuple[int, int]]:
+    """Mirror parser naming: voice_name -> (part_index, slot_index).
+
+    A single-note part contributes one entry ``base_name -> (i, 0)``.
+    A chord-bearing part contributes one entry per slot, named
+    ``"base (top)"/"(bottom)"`` or ``"base (N)"``. Colliding base names
+    across parts are disambiguated with the 1-based part index, exactly
+    like :mod:`parallelcheck.parser` does.
+    """
+    parts = list(score.parts)
+    base_names = [_part_name(part, i) for i, part in enumerate(parts)]
+    duplicates = {n for n in base_names if base_names.count(n) > 1}
+    if duplicates:
+        base_names = [
+            f"{n} {i + 1}" if n in duplicates else n
+            for i, n in enumerate(base_names)
+        ]
+    out: dict[str, tuple[int, int]] = {}
+    for i, (part, base) in enumerate(zip(parts, base_names, strict=True)):
+        max_chord = max(
+            (len(el.pitches) for el in part.flatten().notes if el.isChord),
+            default=0,
+        )
+        if max_chord <= 1:
+            out[base] = (i, 0)
+            continue
+        for slot, name in enumerate(_slot_names(base, max_chord)):
+            out[name] = (i, slot)
+    return out
+
+
+def _slot_names(base: str, n: int) -> list[str]:
+    if n == 2:
+        return [f"{base} (top)", f"{base} (bottom)"]
+    return [f"{base} ({i + 1})" for i in range(n)]
 
 
 def _inject_centered_title_credit(musicxml: str, title: str) -> str:
@@ -360,12 +441,6 @@ def _wrap_as_score(parsed):
 def _part_name(part, index: int) -> str:
     name = (part.partName or part.id or f"Voice {index + 1}").strip()
     return name or f"Voice {index + 1}"
-
-
-def _top_pitch_name(note) -> str:
-    if getattr(note, "isChord", False):
-        return max(note.pitches, key=lambda p: p.ps).nameWithOctave
-    return note.pitch.nameWithOctave
 
 
 def _targets_by_voice(
